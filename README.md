@@ -4,12 +4,12 @@ NickelTurn 是一項搭配 AI 寫成的**實驗性功能**，建議安裝前先�
 本專案讓 Kobo 閱讀器使用者在閱讀時切換直排與橫排，目前僅支援 `KEPUB` 格式。安裝後，
 閱讀工具列會出現 **直橫** 按鈕，可在閱讀時切換直排與橫排。
 
-目前版本主要以 Clara BW 實機測試。先前曾在 Libra Colour 上測試，但後續版本未必有在該機種
-重新驗證，因此無法保證相容。
+目前版本主要以 Clara BW 實機測試。先前曾在 Libra Colour 上測試，但後續版本未必有在該機種重新驗證，因此無法保證相容。
 
 本專案採用 [MIT License](LICENSE) 授權。
 
-
+## Demo
+https://github.com/user-attachments/assets/58eda27d-1a83-416a-974d-d0daf46bcd4d
 ## 建置模式
 
 舊的概念驗證階段已從公開建置介面移除。目前支援以下兩種建置模式：
@@ -35,10 +35,9 @@ sh build.sh
 
 ## 使用方式
 
-NickelTurn 不需要安裝 NickelMenu。開啟 KEPUB 後，點一下頁面叫出閱讀工具列，按下 **直橫** 即可切換
-直排與橫排。
+NickelTurn 不需要安裝 NickelMenu。開啟 KEPUB 後，點一下頁面叫出閱讀工具列，按下**直橫**即可切換直排與橫排。
 
-**直橫** 按鈕位於閱讀工具列中，和字體、亮度等控制項並排：
+**直橫**按鈕位於閱讀工具列中，和字體、亮度等控制項並排：
 
 <img src="demoPicture/IMG_9250.jpg" alt="閱讀工具列中直橫按鈕的位置" width="360">
 
