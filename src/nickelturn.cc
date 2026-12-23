@@ -58,6 +58,7 @@ extern void *nickelturn_kepub_set_writing_direction;
 
 static void showNickelTurnDialog(const QString &message);
 static void queueNickelTurnDialog(const char *message);
+static void queueIncompatibleFirmwareNotice();
 
 struct DialogMessages {
     const char *firmware;
@@ -78,6 +79,8 @@ namespace {
 typedef void (*WebkitAddCssToHtmlFn)(void *, QString);
 typedef void (*KepubUpdateHtmlCssFn)(void *);
 typedef void (*KepubReloadChapterFn)(void *);
+typedef void *(*CustomWebViewPageFn)(const void *);
+typedef void (*WebPageTriggerActionFn)(void *, int, bool);
 typedef void (*KepubSetWritingDirectionFn)(void *, int);
 typedef void *(*WebkitWebViewFn)(const void *);
 typedef void (*CustomSetPageProgressionDirectionFn)(void *, const QByteArray &);
@@ -99,7 +102,10 @@ typedef void (*ConfirmationDialogFactoryShowOKDialogFn)(const QString &, const Q
 // 初始化完成後固定不變的 Kobo 原生函式入口，集中管理避免每次切換重複轉型。
 struct NativeKepubApi {
     KepubUpdateHtmlCssFn update_html_css;
+    // 韌體沒有 reloadChapter 時為 nullptr，改用下面兩個函式；見 reloadCurrentChapter。
     KepubReloadChapterFn reload_chapter;
+    CustomWebViewPageFn custom_web_view_page;
+    WebPageTriggerActionFn web_page_trigger_action;
     KepubSetWritingDirectionFn set_writing_direction;
     WebkitWebViewFn web_view;
     CustomSetPageProgressionDirectionFn set_page_progression;
@@ -128,6 +134,8 @@ static unsigned int g_pending_horizontal_generation = 0;
 static unsigned int g_pending_horizontal_ticks = 0;
 
 static bool g_runtime_ready = false;
+// 韌體缺少必要函式時為 true：切換功能停用，只保留 Qt timer 來顯示一次不相容提示。
+static bool g_incompatible_notice_pending = false;
 static unsigned int g_bookmark_notice_ticks = 0u;
 static bool g_bookmark_restore_warning_pending = false;
 static BookmarkStorage g_pending_restore_bookmark = {};
@@ -601,6 +609,8 @@ void *nickelturn_original_webkit_add_css_to_html = nullptr;
 void *nickelturn_kepub_add_css_to_html = nullptr;
 void *nickelturn_update_html_css = nullptr;
 void *nickelturn_reload_chapter = nullptr;
+void *nickelturn_custom_web_view_page = nullptr;
+void *nickelturn_web_page_trigger_action = nullptr;
 void *nickelturn_webkit_web_view = nullptr;
 void *nickelturn_custom_set_page_progression_direction = nullptr;
 void *nickelturn_original_reading_view_left_to_right_page_progress_direction = nullptr;
@@ -615,6 +625,7 @@ void *nickelturn_original_webkit_set_writing_direction = nullptr;
 void *nickelturn_kepub_set_writing_direction = nullptr;
 void *nickelturn_webkit_set_writing_direction = nullptr;
 void *nickelturn_original_reading_menu_view_constructor = nullptr;
+void *nickelturn_original_reading_menu_view_legacy_constructor = nullptr;
 void *nickelturn_original_quick_turn_event_filter_constructor = nullptr;
 void *nickelturn_reading_view_left_to_right_writing_direction = nullptr;
 void *nickelturn_reading_menu_view_font_button = nullptr;
@@ -645,8 +656,13 @@ extern "C" void NickelTurnQuickTurnEventFilterConstructor(
         return;
     }
     original(event_filter, delegate, parent, slider, slider_zone_width, constructor_option);
-    if (!g_runtime_ready)
+    if (!g_runtime_ready) {
+        // 兩種 ReadingMenuView 建構函式都沒有 hook 到時，改在開書時提示。
+        if (nickelturn_original_reading_menu_view_constructor == nullptr &&
+            nickelturn_original_reading_menu_view_legacy_constructor == nullptr)
+            queueIncompatibleFirmwareNotice();
         return;
+    }
     if (parent == nullptr || !parent->inherits("ReadingView"))
         return;
     g_active_reading_view = parent;
@@ -1048,6 +1064,17 @@ static void processPendingNativeAnchorRestore() {
     }
 }
 
+// 重新載入目前章節。韌體 4.38 沒有 reloadChapter；4.46 反組譯顯示它只是對
+// webView()->page() 呼叫 triggerAction(0x35, false)，因此缺少時直接執行同樣的動作。
+static void reloadCurrentChapter(void *webkit_view, void *web_page) {
+    if (g_native_kepub_api.reload_chapter != nullptr) {
+        g_native_kepub_api.reload_chapter(webkit_view);
+        return;
+    }
+    const int kReloadAndBypassCache = 0x35;  // QWebPage::ReloadAndBypassCache（Qt 5.2）
+    g_native_kepub_api.web_page_trigger_action(web_page, kReloadAndBypassCache, false);
+}
+
 // 處理一次使用者切換：保存模式、更新 Kobo 原生方向與翻頁方向，再重新載入章節。
 static void processNickelTurnToggleRequest() {
     // 前一次 reloadChapter 尚在等待原生錨點復原時，不允許覆蓋其暫存 Bookmark。
@@ -1076,6 +1103,15 @@ static void processNickelTurnToggleRequest() {
         nickelturn_event_log("NickelTurn: active CustomWebView is unavailable; layout unchanged ContentID=%s",
                              content_id_utf8.constData());
         return;
+    }
+    void *web_page = nullptr;
+    if (g_native_kepub_api.reload_chapter == nullptr) {
+        web_page = g_native_kepub_api.custom_web_view_page(custom_web_view);
+        if (web_page == nullptr) {
+            nickelturn_event_log("NickelTurn: active web page is unavailable; layout unchanged ContentID=%s",
+                                 content_id_utf8.constData());
+            return;
+        }
     }
     const bool can_restore_bookmark =
         g_native_kepub_api.bookmark_for_current_location != nullptr &&
@@ -1108,7 +1144,7 @@ static void processNickelTurnToggleRequest() {
     g_native_kepub_api.update_html_css(state.webkit_view);
     // reloadChapter 會走 Kobo 正常的重新載入與 repaint 流程；其後的新 DOM 才能正確
     // 使用 ReadingView 書籤 API，這個呼叫不能延後到 updateHtmlCss 的 queued work 之後。
-    g_native_kepub_api.reload_chapter(state.webkit_view);
+    reloadCurrentChapter(state.webkit_view, web_page);
     g_pending_native_anchor_content_id = state.content_id;
     g_pending_native_anchor_webkit_view = state.webkit_view;
     g_pending_native_anchor_generation = state.direction_generation;
@@ -1336,6 +1372,13 @@ static void addReaderToolbarToggleButton(void *reading_menu_view) {
     g_reader_toolbar_toggle_button = button;
 }
 
+static void handleReadingMenuViewConstructed(void *reading_menu_view) {
+    if (g_runtime_ready)
+        addReaderToolbarToggleButton(reading_menu_view);
+    else
+        queueIncompatibleFirmwareNotice();
+}
+
 // 原生 ReadingMenuView 建構並建立工具列 widget 後立即插入按鈕，避免顯示後再觸發第二次排版。
 extern "C" void NickelTurnReadingMenuViewConstructor(
     void *reading_menu_view, void *parent, const QByteArray &name, bool compact) {
@@ -1347,7 +1390,21 @@ extern "C" void NickelTurnReadingMenuViewConstructor(
         return;
     }
     original(reading_menu_view, parent, name, compact);
-    addReaderToolbarToggleButton(reading_menu_view);
+    handleReadingMenuViewConstructed(reading_menu_view);
+}
+
+// 韌體 4.38 的建構函式沒有 QByteArray 參數，其餘處理相同。
+extern "C" void NickelTurnReadingMenuViewLegacyConstructor(
+    void *reading_menu_view, void *parent, bool compact) {
+    typedef void (*ReadingMenuViewLegacyConstructorFn)(void *, void *, bool);
+    ReadingMenuViewLegacyConstructorFn original = reinterpret_cast<ReadingMenuViewLegacyConstructorFn>(
+        nickelturn_original_reading_menu_view_legacy_constructor);
+    if (original == nullptr) {
+        nickelturn_log("NickelTurn original legacy ReadingMenuView constructor pointer missing");
+        return;
+    }
+    original(reading_menu_view, parent, compact);
+    handleReadingMenuViewConstructed(reading_menu_view);
 }
 
 static void updateReaderToolbarToggleButton() {
@@ -1375,6 +1432,14 @@ static void showNickelTurnDialog(const QString &message) {
 static void queueNickelTurnDialog(const char *message) {
     if (g_pending_dialog_message.isEmpty())
         g_pending_dialog_message = QString::fromUtf8(message);
+}
+
+// 每次開機最多提示一次；由 Qt timer 顯示，避免在原生建構流程中開啟 dialog。
+static void queueIncompatibleFirmwareNotice() {
+    if (!g_incompatible_notice_pending)
+        return;
+    g_incompatible_notice_pending = false;
+    queueNickelTurnDialog(kDialogMessages.firmware);
 }
 
 static void processPendingNickelTurnDialog() {
@@ -1453,6 +1518,16 @@ extern "C" void NickelTurnWebkitAddCssToHtml(void *webkit_view, QString css) {
     original(webkit_view, css);
 }
 
+// 缺少必要函式時不啟用切換，但讓初始化成功結束，好讓 timer 能在使用者開書後說明原因。
+// 若 timer 也無法建立則回傳錯誤，讓 NickelHook 還原 hooks。
+static int finishIncompatibleInitialization() {
+    g_incompatible_notice_pending = true;
+    if (!installNickelTurnRuntime())
+        return 1;
+    nickelturn_event_log("NickelTurn: firmware is incompatible; layout toggle disabled");
+    return 0;
+}
+
 // 在 Nickel 啟動時驗證必要的 Nickel API 符號，再啟用功能。
 extern "C" int nickelturn_initialize(void) {
     nickelturn_event_log("NickelTurn: initialization started");
@@ -1460,12 +1535,19 @@ extern "C" int nickelturn_initialize(void) {
     removeLegacyNickelMenuArtifact(kNickelTurnNickelMenuConfig, "config");
     removeLegacyNickelMenuArtifact(kNickelTurnToggleScript, "toggle script");
     removeLegacyNickelMenuArtifact(kNickelTurnReadyFlag, "ready marker");
+    // 4.38 與 4.44 以後的韌體各有不同函式；只看函式是否存在，不比對韌體版本。
+    void *const reading_menu_view_constructor =
+        nickelturn_original_reading_menu_view_constructor != nullptr
+            ? nickelturn_original_reading_menu_view_constructor
+            : nickelturn_original_reading_menu_view_legacy_constructor;
+    const bool has_reload_chapter = nickelturn_reload_chapter != nullptr;
     void *const required_symbols[] = {
         nickelturn_confirmation_dialog_factory_show_ok_dialog,
         nickelturn_original_webkit_add_css_to_html,
         nickelturn_kepub_add_css_to_html,
         nickelturn_update_html_css,
-        nickelturn_reload_chapter,
+        has_reload_chapter ? nickelturn_reload_chapter : nickelturn_custom_web_view_page,
+        has_reload_chapter ? nickelturn_reload_chapter : nickelturn_web_page_trigger_action,
         nickelturn_webkit_web_view,
         nickelturn_custom_set_page_progression_direction,
         nickelturn_original_reading_view_left_to_right_page_progress_direction,
@@ -1475,13 +1557,15 @@ extern "C" int nickelturn_initialize(void) {
         nickelturn_original_webkit_set_writing_direction,
         nickelturn_kepub_set_writing_direction,
         nickelturn_webkit_set_writing_direction,
-        nickelturn_original_reading_menu_view_constructor,
+        reading_menu_view_constructor,
         nickelturn_original_quick_turn_event_filter_constructor,
     };
     const char *const required_symbol_names[] = {
         "ConfirmationDialogFactory::showOKDialog",
         "WebkitView::addCssToHtml", "KepubBookReader::addCssToHtml",
-        "KepubBookReaderBase::updateHtmlCss", "KepubBookReaderBase::reloadChapter",
+        "KepubBookReaderBase::updateHtmlCss",
+        "KepubBookReaderBase::reloadChapter or CustomWebView::page",
+        "KepubBookReaderBase::reloadChapter or QWebPage::triggerAction",
         "WebkitView::webView", "CustomWebView::setPageProgressionDirection",
         "ReadingView::leftToRightPageProgressDirection",
         "Content::getBookId", "Content::getBookId KEPUB caller guard",
@@ -1492,31 +1576,31 @@ extern "C" int nickelturn_initialize(void) {
     if (!areRequiredSymbolsAvailable(required_symbols,
                                      required_symbol_names,
                                      sizeof(required_symbols) / sizeof(required_symbols[0]))) {
-        return 1;
+        return finishIncompatibleInitialization();
     }
 
     Dl_info base_info;
     if (dladdr(nickelturn_kepub_add_css_to_html, &base_info) == 0 || base_info.dli_fbase == nullptr) {
         nickelturn_event_log("NickelTurn: cannot determine libnickel base address");
-        return 1;
+        return finishIncompatibleInitialization();
     }
     void *const nickel_symbols[] = {
         nickelturn_confirmation_dialog_factory_show_ok_dialog,
         nickelturn_kepub_add_css_to_html,
         nickelturn_update_html_css,
-        nickelturn_reload_chapter,
+        has_reload_chapter ? nickelturn_reload_chapter : nickelturn_custom_web_view_page,
         nickelturn_custom_set_page_progression_direction,
         nickelturn_kepub_render_shortcover,
         nickelturn_content_get_book_id,
         nickelturn_kepub_set_writing_direction,
         nickelturn_webkit_set_writing_direction,
-        nickelturn_original_reading_menu_view_constructor,
+        reading_menu_view_constructor,
     };
     const char *const nickel_symbol_names[] = {
         "ConfirmationDialogFactory::showOKDialog",
         "KepubBookReader::addCssToHtml",
         "KepubBookReaderBase::updateHtmlCss",
-        "KepubBookReaderBase::reloadChapter",
+        "KepubBookReaderBase::reloadChapter or CustomWebView::page",
         "CustomWebView::setPageProgressionDirection",
         "KepubBookReader::renderShortcover",
         "Content::getBookId",
@@ -1530,7 +1614,7 @@ extern "C" int nickelturn_initialize(void) {
             symbol_info.dli_fbase != base_info.dli_fbase) {
             nickelturn_event_log("NickelTurn: resolved Nickel API is outside libnickel name=%s",
                                  nickel_symbol_names[i]);
-            return 1;
+            return finishIncompatibleInitialization();
         }
     }
     void *optional_bookmark_symbols[] = {
@@ -1567,6 +1651,10 @@ extern "C" int nickelturn_initialize(void) {
         reinterpret_cast<KepubUpdateHtmlCssFn>(nickelturn_update_html_css);
     g_native_kepub_api.reload_chapter =
         reinterpret_cast<KepubReloadChapterFn>(nickelturn_reload_chapter);
+    g_native_kepub_api.custom_web_view_page =
+        reinterpret_cast<CustomWebViewPageFn>(nickelturn_custom_web_view_page);
+    g_native_kepub_api.web_page_trigger_action =
+        reinterpret_cast<WebPageTriggerActionFn>(nickelturn_web_page_trigger_action);
     g_native_kepub_api.set_writing_direction =
         reinterpret_cast<KepubSetWritingDirectionFn>(nickelturn_kepub_set_writing_direction);
     g_native_kepub_api.web_view = reinterpret_cast<WebkitWebViewFn>(nickelturn_webkit_web_view);
@@ -1585,6 +1673,9 @@ extern "C" int nickelturn_initialize(void) {
     parseModeJsonAtInit();
     if (!installNickelTurnRuntime())
         return 1;
+    nickelturn_event_log("NickelTurn: reload path=%s toolbar constructor=%s",
+                         has_reload_chapter ? "reloadChapter" : "page action",
+                         nickelturn_original_reading_menu_view_constructor != nullptr ? "current" : "legacy");
     nickelturn_event_log("NickelTurn: initialization complete; reader toolbar integration ready");
     return 0;
 }

@@ -22,6 +22,7 @@
 
 - 主要反組譯檔：`libnickel.so.1.0.0`，韌體 4.46.23852，Build ID `8515657b0cb4e08354dba85716b3b93e1984e2d5`。
 - 對照檔：`pre-libnickel.so.1.0.0`，韌體 4.45.23697，Build ID `f043a6aed1c782880be5d6075a22619bd8e49dcb`。
+- 舊版本線：韌體 4.38.23852，Build ID `11767473334ec01cafac6eea11b6a08206fe428f`。Libra 2 的 kobo8 與 Elipsa、Sage 的 kobo9 韌體內，libnickel 相同。
 - 下列函式位址只對應 4.46 ELF；不要直接套用到其他韌體。
 - 4.45 ELF 的字串區可找到相同 QuickTurnSlider／QuickTurnEventFilter mangled 名稱，但本文沒有記錄 4.45 的動態符號位址或逐函式反組譯結果。
 
@@ -44,6 +45,12 @@
 | `ReadingView::updateProgressSettings()` | `0x00fa40c0` | `0x88` |
 
 ## 已確認的行為
+
+### 重新載入章節與 4.38 的差異
+
+4.46 的 `KepubBookReaderBase::reloadChapter()`（`0x00b7e7b0`，`0x1c`）只做一件事：對 `webView()->page()` 呼叫 `QWebPage::triggerAction(0x35, false)`，`0x35` 是 `ReloadAndBypassCache`。4.38 沒有這個函式，但有 `CustomWebView::page()`（`0x00b9d000`，`0x10`），所以外掛直接執行同樣的動作。沒有找到覆寫 `triggerAction` 的頁面類別。以上由反組譯證實，4.38 未實機驗證。
+
+`ReadingMenuView` 建構函式在 4.38 是 `(QWidget*, bool)`（`0x00f93700`，`0x360`），在 4.46 是 `(QWidget*, QByteArray const&, bool)`（`0x00fcdf40`，`0x72c`）。
 
 ### 方向 setter 控制滑桿外觀
 

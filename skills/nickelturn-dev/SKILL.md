@@ -25,6 +25,7 @@ NickelTurn 是載入 Kobo 閱讀器主程式 Nickel 的 NickelHook 外掛。程�
 | `src/nickelturn.cc` | 全部功能：hook 實作、JSON 快取、切換流程、工具列按鈕、初始化檢查 |
 | `src/nickelturn_chapter_route.h` | 進度列章節箭頭的 QObject 路由，唯一需要 moc 的檔案 |
 | `src/nickelturn_log.c` | 兩種 log 函式 |
+| `test.sh`、`tests/` | 對各版韌體檢查函式並模擬啟動，見 [build-and-verify.md](build-and-verify.md) |
 | `src/nickelturn_smoke.c` | 只測試載入的 `NT_BUILD=smoke` 版本 |
 
 ## 切換流程
@@ -32,10 +33,23 @@ NickelTurn 是載入 Kobo 閱讀器主程式 Nickel 的 NickelHook 外掛。程�
 1. **開書**：`Content::getBookId` 的 hook 只在 caller 是 `KepubBookReader::renderShortcover` 時記錄 ContentID，並把來源方向重設為未知。
 2. **判斷原始方向**：由 `WebkitView::setWritingDirection` 的值（`3` 直排、`0` 橫排）和書籍 CSS 的 `writing-mode` 判斷。直排書可能先短暫回報 `0`，所以橫排要延後 3 個 tick 才確認。
 3. **點按鈕**：只排入請求，由 250 ms 的 Qt timer 執行。方向未就緒時最多等 12 個 tick（約 3 秒）。
-4. **執行切換**（`processNickelTurnToggleRequest`）：擷取書籤 → 寫入 JSON → 設定書寫方向 → 設定翻頁方向 → `updateHtmlCss` → `reloadChapter`。JSON 寫入失敗就不改排版。
+4. **執行切換**（`processNickelTurnToggleRequest`）：擷取書籤 → 寫入 JSON → 設定書寫方向 → 設定翻頁方向 → `updateHtmlCss` → `reloadCurrentChapter`（韌體有 `reloadChapter` 就用它，沒有則改用網頁的重新載入動作）。JSON 寫入失敗就不改排版。
 5. **還原位置**：4 個 tick 後以 `ReadingView::goToBookmark` 還原，最後才同步進度列樣式，避免被還原動作蓋掉。
 
 ContentID 原樣當作 JSON 的 key，不可正規化 `file://` 或路徑。
+
+## 畫面提示
+
+文字都在 `kDialogMessages`，由 `showNickelTurnDialog` 顯示。韌體缺少 `showOKDialog` 時只寫 log。
+
+| 提示 | 時機 |
+| --- | --- |
+| 韌體不相容 | 缺少必要函式：打開閱讀選單時提示，每次開機最多一次。選單 hook 也沒裝上時，改在開書時提示。只缺 `TouchLabel` 建構函式時，每次建立閱讀選單都會提示 |
+| 切換失敗 | 加不上按鈕（每次建立閱讀選單都會再提示），或 JSON 寫入失敗 |
+| 無法還原位置 | 排版已切換，但書籤還原失敗或缺少書籤函式 |
+
+- hook 或 Kobo 的建構流程內不可直接開 dialog，要用 `queueNickelTurnDialog` 存訊息，由 250 ms timer 顯示。JSON 寫入失敗和無法還原位置本來就在 timer 內執行，所以直接顯示。
+- 佇列只有一格，已有訊息時後來的會被丟掉。新增提示時，要確認不會和現有的同時發生。
 
 ## 不可違反的規則
 
@@ -60,15 +74,16 @@ ContentID 原樣當作 JSON 的 key，不可正規化 `file://` 或路徑。
 
 ## 新增一個 Kobo 函式
 
-1. 先依 [firmware.md](firmware.md) 確認符號存在於所有支援的韌體，並確認參數與回傳方式。
+1. 先依 [firmware.md](firmware.md) 確認符號存在於所有支援的韌體，並確認參數與回傳方式。某版沒有時，找該版的替代函式，並依函式是否存在來選擇。
 2. 在 `nickelturn_plugin.c` 加入 `extern` 和 hook 或 dlsym 項目，在 `nickelturn.cc` 的 `extern "C"` 區塊加入指標定義。
-3. 決定必要或選用：
-   - 缺了就無法安全切換：不設 `.optional`，並加入 `nickelturn_initialize` 的 `required_symbols` 和名稱清單，兩個陣列的順序要一致。
-   - 缺了只影響外觀或附加功能：設 `.optional = true`，每個呼叫點都要檢查空指標並安全略過。
+3. 一律設 `.optional = true`，否則缺少時 NickelHook 會直接中止，使用者看不到不相容提示。再決定必要或選用：
+   - 缺了就無法安全切換：加入 `nickelturn_initialize` 的 `required_symbols` 和名稱清單，兩個陣列的順序要一致。
+   - 缺了只影響外觀或附加功能：每個呼叫點都要檢查空指標並安全略過。
+4. 執行 `sh test.sh`。
 
 ## 已知問題
 
-以下是 2026-12-23 只讀程式碼得到的結論，沒有實機重現。動手前先確認是否仍存在，修好後請刪掉該項。
+以下是 2026-12-23 對照目前程式碼得到的結論，沒有實機重現。動手前先確認是否仍存在，修好後請刪掉該項。
 
 - **書籍狀態可能帶到下一本非 KEPUB**：`g_active_content_id` 與 `g_active_webkit_view` 只在開啟 KEPUB 時更新，離開時不清除。接著開 PDF，可能沿用上一本的滑動方向、留下按鈕；這時按下去會用到舊的 webkit view 指標，有當機風險。
-- **部分失敗沒有畫面提示**：缺少必要函式而停用，或點擊等候逾時，都只寫 log。
+- **部分失敗沒有畫面提示**：點擊等候逾時，或切換時拿不到 `CustomWebView` 或網頁物件，都只寫 log。

@@ -100,4 +100,4 @@ logread | grep NickelTurn | tail -n 120
 - CSS 與 reader hook 不會進行檔案 I/O；只在目前 KEPUB 的呼叫流程中執行有限工作，並使用快取的模式資料。
 - 程式碼使用 Qt／C API，不使用 C++ 標準函式庫。
 
-必要的 Nickel 函式符號會在初始化時檢查；缺少時初始化會回傳錯誤，讓 NickelHook 還原原始 hooks。
+必要的 Nickel 函式符號會在初始化時檢查；缺少時會停用切換功能，並在打開閱讀選單時提示韌體不相容，原因會寫入 `nickel-turn.log`。

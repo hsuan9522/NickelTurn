@@ -3,28 +3,17 @@
 
 from __future__ import annotations
 
+import re
 import struct
 import sys
 from pathlib import Path
 
 
-SYMBOLS = (
-    "_ZN15KepubBookReader12addCssToHtmlE7QString",
-    "_ZN19KepubBookReaderBase13updateHtmlCssEv",
-    "_ZN19KepubBookReaderBase13reloadChapterEv",
-    "_ZNK10WebkitView7webViewEv",
-    "_ZN13CustomWebView27setPageProgressionDirectionERK10QByteArray",
-    "_ZN19KepubBookReaderBase26bookmarkForCurrentLocationEv",
-    "_ZN18QSharedDataPointerI15BookmarkPrivateED1Ev",
-    "_ZN8ScObjectD1Ev",
-    "_ZN19KepubBookReaderBase18goToBookmarkAnchorEv",
-    "_ZN18QSharedDataPointerI15BookmarkPrivateEaSERKS1_",
-    "_ZNK7Content9getBookIdEv",
-    "_ZN15KepubBookReader16renderShortcoverERK10Shortcover21ReadingNavigationType",
-    "_ZN15KepubBookReader19setWritingDirectionE16WritingDirection",
-    "_ZN10WebkitView19setWritingDirectionE16WritingDirection",
-    "_ZNK11ReadingView32leftToRightPageProgressDirectionEv",
-)
+PLUGIN_SOURCE = Path(__file__).resolve().parent.parent / "src" / "nickelturn_plugin.c"
+# Read the names from the source so this list cannot drift from the plugin.
+SYMBOLS = tuple(dict.fromkeys(
+    re.findall(r'\.(?:sym|name)\s*=\s*"(_Z\w+)"', PLUGIN_SOURCE.read_text(encoding="utf-8"))
+))
 
 
 def cstring(data: bytes, offset: int) -> str:

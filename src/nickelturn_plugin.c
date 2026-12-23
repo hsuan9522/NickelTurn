@@ -9,6 +9,8 @@ extern void *nickelturn_original_webkit_add_css_to_html;
 extern void *nickelturn_kepub_add_css_to_html;
 extern void *nickelturn_update_html_css;
 extern void *nickelturn_reload_chapter;
+extern void *nickelturn_custom_web_view_page;
+extern void *nickelturn_web_page_trigger_action;
 extern void *nickelturn_webkit_web_view;
 extern void *nickelturn_custom_set_page_progression_direction;
 extern void *nickelturn_original_reading_view_left_to_right_page_progress_direction;
@@ -23,6 +25,7 @@ extern void *nickelturn_original_webkit_set_writing_direction;
 extern void *nickelturn_kepub_set_writing_direction;
 extern void *nickelturn_webkit_set_writing_direction;
 extern void *nickelturn_original_reading_menu_view_constructor;
+extern void *nickelturn_original_reading_menu_view_legacy_constructor;
 extern void *nickelturn_original_quick_turn_event_filter_constructor;
 extern void *nickelturn_reading_view_left_to_right_writing_direction;
 extern void *nickelturn_reading_menu_view_font_button;
@@ -48,6 +51,9 @@ static struct nh_info NickelTurn = {
     .failsafe_delay = 20,
 };
 
+// 所有項目都設為 optional：缺少任何一個時 NickelHook 若直接中止，nickelturn_initialize 就不會
+// 執行，使用者也看不到不相容提示。必要項目改由 nickelturn_initialize 檢查；缺少時
+// g_runtime_ready 保持 false，已安裝的 hook 只轉呼叫原生函式。
 static struct nh_hook NickelTurnHook[] = {
     // ！！韌體升級檢查點：NickelHook 以這些 mangled symbol 名稱解析／替換函式。
     // 新版若改名、移除或改變 hook ABI，需依新 libnickel 更新名稱與實作，
@@ -58,6 +64,7 @@ static struct nh_hook NickelTurnHook[] = {
         .lib = "libnickel.so.1",
         .out = &nickelturn_original_webkit_add_css_to_html,
         .desc = "NickelTurn KEPUB CSS handoff",
+        .optional = true,
     },
     {
         .sym = "_ZNK7Content9getBookIdEv",
@@ -65,6 +72,7 @@ static struct nh_hook NickelTurnHook[] = {
         .lib = "libnickel.so.1",
         .out = &nickelturn_original_content_get_book_id,
         .desc = "NickelTurn active KEPUB ContentID observation",
+        .optional = true,
     },
     {
         .sym = "_ZN10WebkitView19setWritingDirectionE16WritingDirection",
@@ -72,6 +80,7 @@ static struct nh_hook NickelTurnHook[] = {
         .lib = "libnickel.so.1",
         .out = &nickelturn_original_webkit_set_writing_direction,
         .desc = "NickelTurn active KEPUB writing direction observation",
+        .optional = true,
     },
     {
         .sym = "_ZNK11ReadingView32leftToRightPageProgressDirectionEv",
@@ -79,6 +88,7 @@ static struct nh_hook NickelTurnHook[] = {
         .lib = "libnickel.so.1",
         .out = &nickelturn_original_reading_view_left_to_right_page_progress_direction,
         .desc = "NickelTurn active KEPUB swipe page-progression override",
+        .optional = true,
     },
     {
         .sym = "_ZN15ReadingMenuViewC1EP7QWidgetRK10QByteArrayb",
@@ -86,6 +96,16 @@ static struct nh_hook NickelTurnHook[] = {
         .lib = "libnickel.so.1",
         .out = &nickelturn_original_reading_menu_view_constructor,
         .desc = "NickelTurn reader toolbar button",
+        .optional = true,
+    },
+    {
+        // 韌體 4.38 的 ReadingMenuView 建構函式沒有 QByteArray 參數。
+        .sym = "_ZN15ReadingMenuViewC1EP7QWidgetb",
+        .sym_new = "NickelTurnReadingMenuViewLegacyConstructor",
+        .lib = "libnickel.so.1",
+        .out = &nickelturn_original_reading_menu_view_legacy_constructor,
+        .desc = "NickelTurn reader toolbar button (firmware 4.38)",
+        .optional = true,
     },
     {
         .sym = "_ZN20QuickTurnEventFilterC1EP17QuickTurnDelegateP7QWidgetP15QuickTurnSliderib",
@@ -93,6 +113,7 @@ static struct nh_hook NickelTurnHook[] = {
         .lib = "libnickel.so.1",
         .out = &nickelturn_original_quick_turn_event_filter_constructor,
         .desc = "NickelTurn active ReadingView direction lookup",
+        .optional = true,
     },
     {
         .sym = "_ZN16BreadcrumbSliderC1EP7QWidget",
@@ -118,6 +139,7 @@ static struct nh_dlsym NickelTurnDlsym[] = {
         .name = "_ZN25ConfirmationDialogFactory12showOKDialogERK7QStringS2_",
         .out = &nickelturn_confirmation_dialog_factory_show_ok_dialog,
         .desc = "Nickel native OK dialog for user notifications",
+        .optional = true,
     },
     {
         .name = "_ZNK15ReadingMenuView10fontButtonEv",
@@ -195,26 +217,44 @@ static struct nh_dlsym NickelTurnDlsym[] = {
         .name = "_ZN15KepubBookReader12addCssToHtmlE7QString",
         .out = &nickelturn_kepub_add_css_to_html,
         .desc = "NickelTurn KEPUB CSS caller symbol",
+        .optional = true,
     },
     {
         .name = "_ZN19KepubBookReaderBase13updateHtmlCssEv",
         .out = &nickelturn_update_html_css,
         .desc = "NickelTurn complete KEPUB CSS rebuild",
+        .optional = true,
     },
     {
         .name = "_ZN19KepubBookReaderBase13reloadChapterEv",
         .out = &nickelturn_reload_chapter,
         .desc = "NickelTurn native KEPUB reflow completion",
+        .optional = true,
+    },
+    // 韌體 4.38 沒有 reloadChapter；以下兩個函式供 nickelturn.cc 組出相同動作。
+    {
+        .name = "_ZNK13CustomWebView4pageEv",
+        .out = &nickelturn_custom_web_view_page,
+        .desc = "NickelTurn CustomWebView page access for firmware 4.38 reload",
+        .optional = true,
+    },
+    {
+        .name = "_ZN8QWebPage13triggerActionENS_9WebActionEb",
+        .out = &nickelturn_web_page_trigger_action,
+        .desc = "NickelTurn page reload action for firmware 4.38",
+        .optional = true,
     },
     {
         .name = "_ZNK10WebkitView7webViewEv",
         .out = &nickelturn_webkit_web_view,
         .desc = "NickelTurn active CustomWebView access",
+        .optional = true,
     },
     {
         .name = "_ZN13CustomWebView27setPageProgressionDirectionERK10QByteArray",
         .out = &nickelturn_custom_set_page_progression_direction,
         .desc = "NickelTurn native page-progression direction",
+        .optional = true,
     },
     {
         .name = "_ZN19KepubBookReaderBase26bookmarkForCurrentLocationEv",
@@ -244,21 +284,25 @@ static struct nh_dlsym NickelTurnDlsym[] = {
         .name = "_ZN15KepubBookReader16renderShortcoverERK10Shortcover21ReadingNavigationType",
         .out = &nickelturn_kepub_render_shortcover,
         .desc = "NickelTurn active KEPUB render caller guard",
+        .optional = true,
     },
     {
         .name = "_ZNK7Content9getBookIdEv",
         .out = &nickelturn_content_get_book_id,
         .desc = "NickelTurn ContentID caller symbol",
+        .optional = true,
     },
     {
         .name = "_ZN15KepubBookReader19setWritingDirectionE16WritingDirection",
         .out = &nickelturn_kepub_set_writing_direction,
         .desc = "NickelTurn KEPUB direction caller guard",
+        .optional = true,
     },
     {
         .name = "_ZN10WebkitView19setWritingDirectionE16WritingDirection",
         .out = &nickelturn_webkit_set_writing_direction,
         .desc = "NickelTurn WebkitView direction caller symbol",
+        .optional = true,
     },
     {0},
 };

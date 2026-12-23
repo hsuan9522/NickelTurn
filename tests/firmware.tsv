@@ -1,0 +1,7 @@
+# 每個要支援的韌體一行，欄位以 Tab 分隔：
+# 名稱	官方下載網址	SHA-256	預期缺少的函式（逗號分隔）
+# 同版本的不同機型共用同一份 libnickel（Build ID 相同），所以只需測其中一個檔案。
+# 4.38：Libra 2、Elipsa、Sage。4.45、4.46：Clara BW、Clara Colour、Libra Colour。
+4.38.23852	https://ereaderfiles.kobo.com/firmwares/kobo9/Oct2026/kobo-update-4.38.23852.zip	66f8647991ff1a32f8a27a16194358a8f4136670d526da6be5ea32a72f8cfa13	_ZN15ReadingMenuViewC1EP7QWidgetRK10QByteArrayb,_ZN19KepubBookReaderBase13reloadChapterEv
+4.45.23697	https://ereaderfiles.kobo.com/firmwares/kobo12/May2026/kobo-update-4.45.23697.zip	987081f83a3d565b401ca878c8989b75da54580d6f1f6f39c9f17664c3487b63	_ZN15ReadingMenuViewC1EP7QWidgetb
+4.46.23852	https://ereaderfiles.kobo.com/firmwares/kobo12/Oct2026/kobo-update-4.46.23852.zip	a6eb07598267edd7638b50e4631bd0c470adfb0da0662329533c9f1ee0790159	_ZN15ReadingMenuViewC1EP7QWidgetb

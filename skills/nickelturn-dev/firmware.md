@@ -9,6 +9,18 @@
 - 物件欄位位移（如 `this + 0x26`）是私有 ABI 觀察值，只用來理解行為，不要讓程式依賴它。
 - 區分「反組譯已證實」「實機已驗證」「推測」，筆記和回報都要標明是哪一種。
 
+## 韌體版本線
+
+Kobo 同時維護兩條版本線，4.38.23852 與 4.46.23852 是同一批發佈的：
+
+| 機型 | 版本線 |
+| --- | --- |
+| Libra 2、Elipsa、Sage | 4.38，這就是它們的最新版，不能請使用者更新來解決 |
+| Clara BW、Clara Colour、Libra Colour | 4.45、4.46 |
+
+- 所有機型共用一份安裝檔。外掛只看函式是否存在來選路徑，不可改成比對韌體版本或機型。
+- v2.0.0 在 4.38 無法啟動，因為缺少 `reloadChapter` 和有 `QByteArray` 參數的 `ReadingMenuView` 建構函式。
+
 ## 準備檔案
 
 `libnickel.so.1.0.0` 在韌體的 `usr/local/Kobo/` 下。放在專案的 `so/` 資料夾：
@@ -16,11 +28,13 @@
 - 新版或主要版本：`so/libnickel.so.1.0.0`
 - 對照版本：`so/pre-libnickel.so.1.0.0`
 
-`so/` 已被 `.gitignore` 排除。它們是 Kobo 的專有檔案，不可提交。沒有檔案時請使用者提供，不要憑筆記猜測新韌體的內容。
+`so/` 已被 `.gitignore` 排除。它們是 Kobo 的專有檔案，不可提交。沒有檔案時，可從 `test.sh` 下載到 `.cache/firmware/` 的韌體 zip 取出（在其中的 `KoboRoot.tgz` 內），或請使用者提供。不要憑筆記猜測新韌體的內容。
 
 ## 檢查新韌體
 
 ### 1. 找出缺少的符號
+
+已公開下載的韌體，在 `tests/firmware.tsv` 加一行（欄位說明在檔案開頭）後執行 `sh test.sh`，見 [build-and-verify.md](build-and-verify.md)。只有 `libnickel.so` 檔案時，用下面的方式。
 
 在專案根目錄用 sh 或 Git Bash 執行。清單直接取自原始碼，因此不會漏：
 
@@ -36,16 +50,27 @@ wc -l "$tmp/used" "$tmp/defined"
 LC_ALL=C comm -23 "$tmp/used" "$tmp/defined"
 ```
 
-先確認兩個檔案的行數都不是 0，再看最後一行指令的輸出：列出的就是缺少的符號，沒有輸出表示全部存在。
+先確認兩個檔案的行數都不是 0，再看最後一行指令的輸出：列出的就是 libnickel 沒有定義的符號。下列是正常的，不代表不相容：
 
-`tools/compare_libnickel.py OLD.so NEW.so` 可另外比較 Build ID、位址與函式大小，但它的 `SYMBOLS` 是手動維護的，2026-12-23 時漏了外掛使用的 32 個符號中的 19 個。不可只憑它判斷相容。
+- `_ZN8QWebPage13triggerActionENS_9WebActionEb`：屬於 QtWebKit，每一版都會列出。
+- 兩種 `ReadingMenuView` 建構函式中，另一條版本線的那一個。
+- 4.38 的 `reloadChapter`。
+
+`tools/compare_libnickel.py OLD.so NEW.so` 可另外比較 Build ID、位址與函式大小，清單同樣取自原始碼。大小相同不代表 ABI 相同，不可只憑它判斷相容。
 
 ### 2. 判斷影響
 
-到 `src/nickelturn_plugin.c` 查缺少的符號：
+所有符號在 `src/nickelturn_plugin.c` 都是 `.optional = true`，是否必要由 `nickelturn_initialize` 的 `required_symbols` 決定：
 
-- 沒有 `.optional`：外掛會整個停用。
-- 有 `.optional = true`：只失去該功能。例外是 `TouchLabel` 建構函式，少了它就沒有直橫按鈕，等於不能用。
+- 在 `required_symbols` 內：停用切換功能，並在使用者打開閱讀選單時提示不相容。
+- 不在其中：只失去該功能。例外是 `TouchLabel` 建構函式，少了它就沒有直橫按鈕，等於不能用。
+
+有兩個必要函式在不同韌體有不同版本，擇一即可：
+
+| 用途 | 4.45、4.46 | 4.38 |
+| --- | --- | --- |
+| 重新載入章節 | `KepubBookReaderBase::reloadChapter()` | `CustomWebView::page()` 加 `QWebPage::triggerAction()`（反組譯已證實動作相同，未實機驗證） |
+| 加入直橫按鈕 | `ReadingMenuView(QWidget*, QByteArray const&, bool)` | `ReadingMenuView(QWidget*, bool)` |
 
 ### 3. 檢查 ABI
 
