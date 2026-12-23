@@ -19,7 +19,8 @@ Kobo 同時維護兩條版本線，4.38.23852 與 4.46.23852 是同一批發佈�
 | Clara BW、Clara Colour、Libra Colour | 4.45、4.46 |
 
 - 所有機型共用一份安裝檔。外掛只看函式是否存在來選路徑，不可改成比對韌體版本或機型。
-- v2.0.0 在 4.38 無法啟動，因為缺少 `reloadChapter` 和有 `QByteArray` 參數的 `ReadingMenuView` 建構函式。
+- v2.0.0 在 4.38 無法啟動，因為缺少 `reloadChapter` 和有 `QByteArray` 參數的 `ReadingMenuView` 建構函式。Libra 2 實機的 log 已證實它停在 `reloadChapter`（該裝置的韌體版本未確認）。
+- 請使用者回報「裝置資訊」中的軟體版本。「韌體資訊」畫面的 `Kernel Version`（例如 `4.1.15`）是 Linux 核心版本，不是 Kobo 韌體版本。
 
 ## 準備檔案
 

@@ -6,10 +6,12 @@ clone 後先取得 submodule，否則 `NickelHook/` 是空的，make 會失敗�
 
 ```sh
 git submodule update --init --recursive
-sh build.sh        # 需要 Docker，產出 KoboRoot.tgz
+sh build.sh        # 需要 Docker，產出 dist/KoboRoot.tgz
 ```
 
 - `build.sh` 固定建置 `full`，不接受韌體版本參數。目前所有韌體共用一份安裝檔。
+- `build.sh` 會先刪除舊的 `dist/KoboRoot.tgz`，成功後才放入新檔。CI 不使用 `build.sh`，而是直接執行 make，並從專案根目錄取 `KoboRoot.tgz`，所以不可把 Makefile 的輸出改到 `dist/`。
+- 替使用者另外保留的測試版放在 `dist/<名稱>/KoboRoot.tgz`，用資料夾名稱區分，例如 `dist/4.38-test/`。安裝時檔名必須是 `KoboRoot.tgz`，不可改名。`dist/` 不提交。
 - `smoke` 版要直接呼叫 make：以 `build.sh` 中相同的 `docker run` 參數，改成 `NT_BUILD=smoke`。
 - 切換 `full` 和 `smoke` 時一定要先 `clean`。
 
@@ -49,7 +51,7 @@ sh test.sh         # 需要 Docker；第一次會從 Kobo 官方下載約 430 MB
 | --- | --- |
 | 4.45（Clara BW） | 支援 4.38 的新版已安裝，使用者回報執行成功 |
 | 4.46 | 新版只通過 `test.sh`，未在實機驗證 |
-| 4.38 | 只通過 `test.sh`，啟動和切換都未在實機驗證 |
+| 4.38 | 新版只通過 `test.sh`，啟動和切換都未在實機驗證 |
 | 不相容提示 | `test.sh` 確認會建立，未在實機看過畫面 |
 | 在 WSL 執行 `test.sh` | 使用者的電腦用這個方式，尚未回報通過 |
 
@@ -71,7 +73,7 @@ logread | grep NickelTurn | tail -n 120
 
 持久 log 在 `/mnt/onboard/.adds/nickel-turn/nickel-turn.log`，滿 256 KiB 會清空重寫。升級後舊內容仍在，要先看時間，確認是這次開機寫的。
 
-NickelHook 自己中止外掛時，另外會在 `/mnt/onboard/` 產生 `NickelTurn_<年份減 1900>-MM-DD_HH-MM-SS.log`（`126` 是 2026 年），由 `NickelHook/nh.c` 的 `nh_dump_log()` 寫入：
+NickelHook 自己中止外掛時，另外會在 `/mnt/onboard/` 產生 `NickelTurn_<年份減 1900>-<月份減 1>-DD_HH-MM-SS.log`，由 `NickelHook/nh.c` 的 `nh_dump_log()` 寫入。例如 `126-11-23` 是 2026 年 12 月 23 日：
 
 - v2.0.0 缺少沒有標 `.optional` 的函式時就會產生，而且 `nickel-turn.log` 不會有這次的紀錄。4.38 就是這種情況。
 - 現在缺少函式只會停用功能，原因寫在 `nickel-turn.log`。只有無法載入 libnickel、無法建立狀態資料夾或 Qt timer、解除安裝清理失敗這類情況才會產生。

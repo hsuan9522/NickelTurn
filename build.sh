@@ -6,6 +6,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 usage() {
     printf '用法：sh build.sh [--help]\n'
     printf '目前建置單一通用安裝包，不需要指定韌體版本。\n'
+    printf '安裝包會放在 dist/KoboRoot.tgz。\n'
 }
 
 if [ "$#" -gt 0 ]; then
@@ -51,4 +52,11 @@ set -- "$@" \
     ghcr.io/pgaskin/nickeltc:1.0 \
     clean all koboroot NT_BUILD=full
 
-exec docker run "$@"
+# 先移除上一次的安裝檔，建置失敗時才不會誤用舊檔。
+rm -f "$SCRIPT_DIR/dist/KoboRoot.tgz"
+
+docker run "$@"
+
+mkdir -p "$SCRIPT_DIR/dist"
+mv -f "$SCRIPT_DIR/KoboRoot.tgz" "$SCRIPT_DIR/dist/KoboRoot.tgz"
+printf '建置完成：dist/KoboRoot.tgz\n'

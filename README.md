@@ -30,6 +30,8 @@ https://github.com/user-attachments/assets/58eda27d-1a83-416a-974d-d0daf46bcd4d
 sh build.sh
 ```
 
+完成後，安裝包會放在 `dist/KoboRoot.tgz`。
+
 可用 `sh build.sh --help` 查看建置說明；目前不需指定韌體版本。
 
 
