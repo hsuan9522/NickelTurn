@@ -81,6 +81,16 @@ logread | grep NickelTurn | tail -n 120
 /mnt/onboard/.adds/nickel-turn/nickel-turn.log
 ```
 
+### 回報問題
+
+如果閱讀工具列沒有出現**直橫**按鈕，請把 Kobo 接上電腦，查看以下兩個位置：
+
+1. 根目錄的 `NickelTurn_*.log`（啟動失敗時才會有）
+2. `.adds/nickel-turn/nickel-turn.log`（`.adds` 是隱藏資料夾）
+
+第 1 份是整台 Kobo 的系統記錄，可能含有個人資訊，**請不要公開貼出整份**，只要貼含有 `NickelTurn` 的那幾行。
+回報時也請附上機型和韌體版本。
+
 ## NickelHook 安全機制
 
 - NickelHook 的 20 秒 failsafe 保持啟用。若啟動失敗，程式庫會被標記為 `.failsafe`，避免下次開機再次載入。

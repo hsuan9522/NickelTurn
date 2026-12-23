@@ -1,8 +1,22 @@
-# QuickTurnSlider 反組譯筆記
+# libnickel 反組譯筆記
 
 > 檔案來源： `libnickel.so.1.0.0` 位於韌體中的 `usr/local/Kobo/libnickel.so.1.0.0`。
 
-本文記錄 NickelTurn 對 Kobo 閱讀進度滑桿的反組譯觀察，避免重複尋找同一批函式。
+本文記錄 NickelTurn 對 Kobo 閱讀進度滑桿的反組譯觀察，避免重複尋找同一批函式。反組譯指令見 [firmware.md](firmware.md)。
+
+## 容易搞混的元件
+
+- **兩種滑桿**：`QuickTurnSlider` 和閱讀選單進度列的 `BreadcrumbSlider` 是不同元件。使用者說的進度列是後者，NickelTurn 也只改後者。
+- **三組箭頭**：進度列兩端的章節箭頭是 `ReadingMenuScrubberView::left()/right()`；`goBackLeft()/goBackRight()` 是書籤歷史的返回按鈕；閱讀區兩側的箭頭是逐頁翻頁。NickelTurn 只改第一組。
+- **兩個方向函式**：`leftToRightPageProgressDirection()` 決定滑動翻頁，被 NickelTurn hook；`leftToRightWritingDirection()` 只被讀取，用於進度列樣式和章節箭頭。
+- **`QuickTurnEventFilter` 建構函式的參數**：整數是滑桿區寬度（實機為 `120`），最後的 bool 固定為 `1`。兩者都不是方向。
+
+## 已確認、不要重試的做法
+
+- 只設定 `setThickLineEnabled`／`setInverseThickLineEnabled` 再 `update()`，樣式不會變。還要對 style 做 unpolish／polish。
+- 不要用 `ReadingView::updateReaderProgress()` 或 `QuickTurnEventFilter::updateSlider()` 更新閱讀選單進度列。它們操作的是另一個滑桿，還可能增加刷新。
+- 不要為了更新樣式呼叫 `ReadingMenuScrubberController::updateSlider()`，它會連帶更新位置、章節進度和書籤標記。
+- scrubber controller 建構完成時 view 還不存在，要等 `loadView()` 後才能改接章節箭頭。
 
 ## ELF 與範圍
 
@@ -80,19 +94,3 @@
 ### 私有物件欄位觀察
 
 4.46 的 `ReadingView::updateReaderProgress()` 從 `ReadingView + 0x118`／`+0x11c` 讀取 QuickTurnEventFilter 的 weak pointer 內容；QuickTurnEventFilter 內的 slider 欄位在 `+0x3c`。這些是私有 ABI 觀察值，不是穩定 API；目前 NickelTurn 不依賴這些欄位，也不呼叫該刷新路徑。
-
-## 重跑反組譯
-
-在專案根目錄使用 NickelTC Docker image：
-
-```powershell
-docker run --rm --platform linux/amd64 --volume "${PWD}:/work:ro" --workdir=/work --entrypoint=arm-nickel-linux-gnueabihf-nm ghcr.io/pgaskin/nickeltc:1.0 -D -S -C libnickel.so.1.0.0
-```
-
-反組譯單一函式時，將 entrypoint 換成 `arm-nickel-linux-gnueabihf-objdump`，使用 `-dC` 和該函式的起訖位址，例如：
-
-```powershell
-docker run --rm --platform linux/amd64 --volume "${PWD}:/work:ro" --workdir=/work --entrypoint=arm-nickel-linux-gnueabihf-objdump ghcr.io/pgaskin/nickeltc:1.0 -dC --start-address=0x00f90210 --stop-address=0x00f90238 libnickel.so.1.0.0
-```
-
-如果要查 4.45，將輸入檔改成 `pre-libnickel.so.1.0.0`，重新取得符號位址和指令；不可沿用上表的 4.46 位址。

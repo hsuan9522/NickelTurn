@@ -10,6 +10,5 @@
 compile_commands.json
 /KoboRoot*.tgz
 /libnickelturn.so
-/libnickel.so.1.0.0
 *.o
-/*-libnickel.so.1.0.0
+so/*
