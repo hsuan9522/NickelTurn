@@ -214,6 +214,33 @@ const char kHorizontalOverrideCss[] =
     "-webkit-writing-mode: horizontal-tb !important;"
     "text-orientation: mixed !important;"
     "-webkit-text-orientation: mixed !important;"
+    "}"
+    // QtWebKit 5.2 的 ComplexText 路徑未實作著重號繪製（drawEmphasisMarksForComplexText），
+    // 橫排下須切回 SimpleText 並補上定位，原生著重號才會顯示；同時以 currentColor 兼容深色模式。
+    "html, body, * {"
+    "text-rendering: optimizeSpeed !important;"
+    "-webkit-font-kerning: none !important;"
+    "font-kerning: none !important;"
+    "-webkit-font-variant-ligatures: none !important;"
+    "font-variant-ligatures: none !important;"
+    "-webkit-font-feature-settings: normal !important;"
+    "font-feature-settings: normal !important;"
+    "-epub-text-emphasis-position: under !important;"
+    "-webkit-text-emphasis-position: under !important;"
+    "-epub-text-emphasis-position: under right !important;"
+    "-webkit-text-emphasis-position: under right !important;"
+    "text-emphasis-position: under right !important;"
+    "-epub-text-emphasis-color: currentColor !important;"
+    "-webkit-text-emphasis-color: currentColor !important;"
+    "text-emphasis-color: currentColor !important;"
+    "}"
+    // 日文橫排慣例將傍點置於字上（over）。
+    ":lang(ja), :lang(ja) * {"
+    "-epub-text-emphasis-position: over !important;"
+    "-webkit-text-emphasis-position: over !important;"
+    "-epub-text-emphasis-position: over right !important;"
+    "-webkit-text-emphasis-position: over right !important;"
+    "text-emphasis-position: over right !important;"
     "}";
 
 // 釋放模式快取陣列及其中每本書的 ContentID／模式字串。
